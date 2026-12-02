@@ -6,12 +6,24 @@ import {
   WeddingVenue,
   WeddingEvent,
   FamilySide,
+  PublicMediaItem,
+  WeddingSponsor,
+  InvitationSectionKey,
+  SectionVisibilityMap,
 } from '../../types';
 import { BilingualInput } from '../BilingualInput';
 import { GuestManagement } from '../GuestManagement/GuestManagement';
 import { SponsorManagement } from '../SponsorManagement/SponsorManagement';
 import { GiftManagement } from '../GiftManagement/GiftManagement';
 import { GalleryManagement } from '../GalleryManagement/GalleryManagement';
+import { InvitationLivePreview } from './InvitationLivePreview';
+import { WEDDING_TEMPLATES, getTemplateById } from '../../data/templates';
+import {
+  DEFAULT_SECTION_ORDER,
+  INVITATION_SECTION_LABELS,
+  normalizeSectionOrder,
+  isSectionVisible,
+} from '../../data/sectionConfig';
 import {
   ArrowLeft,
   Save,
@@ -35,6 +47,12 @@ import {
   Copy,
   Check,
   Share2,
+  Eye,
+  EyeOff,
+  ArrowUp,
+  ArrowDown,
+  Music,
+  RotateCcw,
 } from 'lucide-react';
 import { copyInvitationLink, shareInvitation } from '../../utils/share';
 
@@ -117,7 +135,16 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
   // 7. Design Settings
   const [theme, setTheme] = useState('forest-editorial');
   const [fontPairing, setFontPairing] = useState('cormorant-lato');
+  const [accentColor, setAccentColor] = useState('#B68D40');
   const [enableMusic, setEnableMusic] = useState(false);
+  const [musicUrl, setMusicUrl] = useState('');
+  const [sectionVisibility, setSectionVisibility] = useState<SectionVisibilityMap>({});
+  const [sectionOrder, setSectionOrder] = useState<InvitationSectionKey[]>([...DEFAULT_SECTION_ORDER]);
+
+  // 8. Live Preview State
+  const [showLivePreview, setShowLivePreview] = useState<boolean>(false);
+  const [previewMedia, setPreviewMedia] = useState<PublicMediaItem[]>([]);
+  const [previewSponsors, setPreviewSponsors] = useState<WeddingSponsor[]>([]);
 
   // Fetch complete invitation data
   const loadInvitation = async () => {
@@ -165,10 +192,28 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
 
         if (inv.designSettings) {
           const ds = inv.designSettings as any;
+          const matchedTpl = getTemplateById(ds.theme || 'forest-editorial');
           setTheme(ds.theme || 'forest-editorial');
-          setFontPairing(ds.fontPairing || 'cormorant-lato');
+          setFontPairing(ds.fontPairing || matchedTpl.fontPairing || 'cormorant-lato');
+          setAccentColor(ds.accentColor || matchedTpl.palette.accent);
           setEnableMusic(!!ds.enableMusic);
+          setMusicUrl(ds.musicUrl || '');
+          setSectionVisibility(ds.sectionVisibility || {});
+          setSectionOrder(normalizeSectionOrder(ds.sectionOrder));
         }
+
+        // Load media & sponsors silently for accurate live preview
+        Promise.all([
+          api.getOwnerMedia(invitationId).catch(() => null),
+          api.getSponsors(invitationId).catch(() => null),
+        ]).then(([mediaRes, sponsorRes]) => {
+          if (mediaRes?.success && mediaRes.data?.media) {
+            setPreviewMedia(mediaRes.data.media);
+          }
+          if (sponsorRes?.success && sponsorRes.data?.sponsors) {
+            setPreviewSponsors(sponsorRes.data.sponsors);
+          }
+        });
       }
     } catch (err: any) {
       setFeedback({
@@ -345,18 +390,37 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
           theme,
           fontPairing,
           enableMusic,
-          accentColor: theme === 'midnight-kerala' ? '#292C27' : '#183D32',
+          musicUrl: musicUrl.trim() || undefined,
+          accentColor,
+          sectionVisibility,
+          sectionOrder,
         },
       });
 
       if (res.success) {
-        triggerSuccess('Invitation design settings saved successfully.');
+        triggerSuccess('Invitation design, visibility & section order saved successfully.');
       }
     } catch (err: any) {
       setFeedback({ type: 'error', message: err.message || 'Failed to save design.' });
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleToggleSectionVisibility = (key: InvitationSectionKey) => {
+    setSectionVisibility((prev) => ({
+      ...prev,
+      [key]: !isSectionVisible(prev, key),
+    }));
+  };
+
+  const handleMoveSectionOrder = (index: number, direction: 'up' | 'down') => {
+    const targetIdx = direction === 'up' ? index - 1 : index + 1;
+    if (targetIdx < 0 || targetIdx >= sectionOrder.length) return;
+    const next = [...sectionOrder];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIdx, 0, moved);
+    setSectionOrder(next);
   };
 
   // --- SUB-RESOURCE OPERATIONS ---
@@ -633,6 +697,35 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
           </button>
 
           <button
+            type="button"
+            onClick={() => {
+              const next = !showLivePreview;
+              setShowLivePreview(next);
+              if (next) {
+                Promise.all([
+                  api.getOwnerMedia(invitationId).catch(() => null),
+                  api.getSponsors(invitationId).catch(() => null),
+                ]).then(([mediaRes, sponsorRes]) => {
+                  if (mediaRes?.success && mediaRes.data?.media) {
+                    setPreviewMedia(mediaRes.data.media);
+                  }
+                  if (sponsorRes?.success && sponsorRes.data?.sponsors) {
+                    setPreviewSponsors(sponsorRes.data.sponsors);
+                  }
+                });
+              }
+            }}
+            className={`px-3.5 py-2 text-xs uppercase tracking-wider font-semibold rounded-sm transition-all flex items-center space-x-1.5 border ${
+              showLivePreview
+                ? 'bg-forest text-ivory border-forest'
+                : 'bg-ivory text-forest border-forest/40 hover:bg-sand/30'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>{showLivePreview ? 'Hide Preview' : 'Live Preview'}</span>
+          </button>
+
+          <button
             onClick={() => handleSaveOverview()}
             disabled={isSaving}
             className="px-5 py-2 bg-forest text-ivory text-xs uppercase tracking-wider font-semibold rounded-sm hover:bg-forest-light transition-all flex items-center space-x-1.5 border border-forest-dark shadow-sm"
@@ -658,6 +751,45 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
           )}
           <span>{feedback.message}</span>
+        </div>
+      )}
+
+      {/* Live Split Preview Panel */}
+      {showLivePreview && (
+        <div className="animate-fadeIn">
+          <InvitationLivePreview
+            titleEn={titleEn}
+            titleMl={titleMl}
+            weddingDate={weddingDate}
+            coupleDetails={{
+              partner1NameEn: groomNameEn,
+              partner1NameMl: groomNameMl,
+              partner1TitleEn: groomTitleEn,
+              partner1TitleMl: groomTitleMl,
+              partner1BioEn: groomBioEn,
+              partner1BioMl: groomBioMl,
+              partner2NameEn: brideNameEn,
+              partner2NameMl: brideNameMl,
+              partner2TitleEn: brideTitleEn,
+              partner2TitleMl: brideTitleMl,
+              partner2BioEn: brideBioEn,
+              partner2BioMl: brideBioMl,
+              storyEn,
+              storyMl,
+            }}
+            familyMembers={familyMembers}
+            events={events}
+            venues={venues}
+            media={previewMedia}
+            sponsors={previewSponsors}
+            enableGifts={Boolean((invitation as any)?.enableGifts)}
+            giftHeadingEn={(invitation as any)?.giftHeadingEn || 'A Gift From the Heart'}
+            theme={theme}
+            fontPairing={fontPairing}
+            accentColor={accentColor}
+            sectionVisibility={sectionVisibility}
+            sectionOrder={sectionOrder}
+          />
         </div>
       )}
 
@@ -1650,12 +1782,12 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
 
           {/* SECTION 9: DESIGN SETTINGS */}
           {activeSection === 'design' && (
-            <div className="space-y-6">
-              <div className="border-b border-sand-border/70 pb-3 flex justify-between items-center">
+            <div className="space-y-8">
+              <div className="border-b border-sand-border/70 pb-3 flex flex-wrap justify-between items-center gap-3">
                 <div>
-                  <h2 className="text-xl font-serif text-forest">Invitation Design Settings</h2>
+                  <h2 className="text-xl font-serif text-forest">Design, Visibility &amp; Layout</h2>
                   <p className="text-xs text-charcoal-muted mt-0.5">
-                    Typography, color palette accents, and editorial framing.
+                    Select a template, customize typography &amp; colors, and control section visibility or order.
                   </p>
                 </div>
                 <button
@@ -1669,96 +1801,235 @@ export const WeddingEditor: React.FC<WeddingEditorProps> = ({
                 </button>
               </div>
 
-              {/* Theme Palette Selection */}
+              {/* Template Selection (All 6 Distinct Templates) */}
               <div className="space-y-3">
                 <label className="block text-xs uppercase tracking-wider text-charcoal font-semibold">
-                  Editorial Theme
+                  Invitation Template
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {[
-                    {
-                      id: 'forest-editorial',
-                      name: 'Swiss Forest Editorial',
-                      desc: 'Deep forest green, warm sand & ivory (Recommended)',
-                      colors: ['#183D32', '#E8DDC8', '#F8F5ED'],
-                    },
-                    {
-                      id: 'royal-sand-ivory',
-                      name: 'Royal Heritage Sand',
-                      desc: 'Subtle kasavu gold, sand beige & charcoal',
-                      colors: ['#D5C4A6', '#183D32', '#F8F5ED'],
-                    },
-                    {
-                      id: 'midnight-kerala',
-                      name: 'Charcoal Minimalist',
-                      desc: 'Editorial charcoal with muted green borders',
-                      colors: ['#292C27', '#E8DDC8', '#183D32'],
-                    },
-                  ].map((t) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {WEDDING_TEMPLATES.map((t) => (
                     <div
                       key={t.id}
-                      onClick={() => setTheme(t.id)}
+                      onClick={() => {
+                        setTheme(t.id);
+                        setAccentColor(t.palette.accent);
+                        setFontPairing(t.fontPairing);
+                      }}
                       className={`p-4 rounded-sm border cursor-pointer transition-all ${
                         theme === t.id
-                          ? 'border-forest bg-sand/30 shadow-sm'
+                          ? 'border-forest bg-sand/30 shadow-sm ring-1 ring-forest/30'
                           : 'border-sand-border bg-ivory hover:border-forest/40'
                       }`}
                     >
-                      <div className="flex space-x-2 mb-3">
-                        {t.colors.map((c, i) => (
-                          <div
-                            key={i}
-                            className="w-5 h-5 rounded-full border border-sand"
-                            style={{ backgroundColor: c }}
-                          />
-                        ))}
+                      <div className="flex items-center justify-between mb-2.5">
+                        <div className="flex space-x-1.5">
+                          {[t.palette.primary, t.palette.accent, t.palette.background].map((c, i) => (
+                            <div
+                              key={i}
+                              className="w-4 h-4 rounded-full border border-sand"
+                              style={{ backgroundColor: c }}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 bg-sand/40 rounded text-forest">
+                          {t.category}
+                        </span>
                       </div>
                       <h4 className="font-serif font-bold text-sm text-charcoal">{t.name}</h4>
                       <p className="text-[11px] text-charcoal-muted mt-1 leading-normal">
-                        {t.desc}
+                        {t.tagline}
                       </p>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Typography Pairing */}
-              <div className="space-y-3 pt-2">
-                <label className="block text-xs uppercase tracking-wider text-charcoal font-semibold">
-                  English Typography Pairing
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div
-                    onClick={() => setFontPairing('cormorant-lato')}
-                    className={`p-4 rounded-sm border cursor-pointer ${
-                      fontPairing === 'cormorant-lato'
-                        ? 'border-forest bg-sand/30'
-                        : 'border-sand-border bg-ivory'
-                    }`}
-                  >
-                    <span className="font-serif text-lg block text-forest">
-                      Cormorant Garamond & Lato
-                    </span>
-                    <span className="text-[11px] text-charcoal-muted mt-1 block">
-                      Refined Swiss Editorial proportions with classic serif display.
-                    </span>
+              {/* Typography Pairing & Accent Color */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+                <div className="space-y-3">
+                  <label className="block text-xs uppercase tracking-wider text-charcoal font-semibold">
+                    English Typography Pairing
+                  </label>
+                  <div className="space-y-2.5">
+                    <div
+                      onClick={() => setFontPairing('cormorant-lato')}
+                      className={`p-3.5 rounded-sm border cursor-pointer ${
+                        fontPairing === 'cormorant-lato'
+                          ? 'border-forest bg-sand/30'
+                          : 'border-sand-border bg-ivory'
+                      }`}
+                    >
+                      <span className="font-serif text-base block text-forest font-semibold">
+                        Cormorant Garamond &amp; Lato
+                      </span>
+                      <span className="text-[11px] text-charcoal-muted block">
+                        Refined Swiss Editorial proportions
+                      </span>
+                    </div>
+
+                    <div
+                      onClick={() => setFontPairing('playfair-jakarta')}
+                      className={`p-3.5 rounded-sm border cursor-pointer ${
+                        fontPairing === 'playfair-jakarta'
+                          ? 'border-forest bg-sand/30'
+                          : 'border-sand-border bg-ivory'
+                      }`}
+                    >
+                      <span className="font-serif text-base block text-forest font-semibold">
+                        Playfair Display &amp; Plus Jakarta
+                      </span>
+                      <span className="text-[11px] text-charcoal-muted block">
+                        High-contrast modern editorial serif
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <label className="block text-xs uppercase tracking-wider text-charcoal font-semibold">
+                      Accent Color
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {['#183D32', '#B68D40', '#C59B38', '#5C2018', '#D4AF37'].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => setAccentColor(hex)}
+                          className={`w-7 h-7 rounded-full border-2 transition-transform ${
+                            accentColor.toLowerCase() === hex.toLowerCase()
+                              ? 'border-charcoal scale-110'
+                              : 'border-sand'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                          title={hex}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={accentColor}
+                        onChange={(e) => setAccentColor(e.target.value)}
+                        className="w-8 h-8 rounded border border-sand-border cursor-pointer bg-ivory"
+                      />
+                    </div>
                   </div>
 
-                  <div
-                    onClick={() => setFontPairing('playfair-jakarta')}
-                    className={`p-4 rounded-sm border cursor-pointer ${
-                      fontPairing === 'playfair-jakarta'
-                        ? 'border-forest bg-sand/30'
-                        : 'border-sand-border bg-ivory'
-                    }`}
-                  >
-                    <span className="font-serif text-lg block text-forest">
-                      Playfair Display & Plus Jakarta
-                    </span>
-                    <span className="text-[11px] text-charcoal-muted mt-1 block">
-                      Modern editorial weight with high-contrast serif headlines.
-                    </span>
+                  {/* Background Music */}
+                  <div className="p-3.5 bg-ivory border border-sand-border rounded-sm space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-charcoal flex items-center space-x-1.5">
+                        <Music className="w-3.5 h-3.5 text-forest" />
+                        <span>Background Music</span>
+                      </span>
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enableMusic}
+                          onChange={(e) => setEnableMusic(e.target.checked)}
+                          className="sr-only peer"
+                        />
+                        <div className="w-9 h-5 bg-sand-border rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-ivory after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-forest"></div>
+                      </label>
+                    </div>
+                    {enableMusic && (
+                      <input
+                        type="url"
+                        value={musicUrl}
+                        onChange={(e) => setMusicUrl(e.target.value)}
+                        placeholder="https://example.com/music.mp3"
+                        className="w-full px-3 py-1.5 bg-ivory-surface border border-sand-border rounded-sm text-xs"
+                      />
+                    )}
                   </div>
+                </div>
+              </div>
+
+              {/* Section Visibility & Ordering Controls */}
+              <div className="space-y-3 pt-4 border-t border-sand-border/70">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="block text-xs uppercase tracking-wider text-charcoal font-semibold">
+                      Section Visibility &amp; Order
+                    </label>
+                    <p className="text-[11px] text-charcoal-muted">
+                      Toggle sections on or off and reorder how they appear on your public invitation.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSectionOrder([...DEFAULT_SECTION_ORDER]);
+                      setSectionVisibility({});
+                    }}
+                    className="text-xs text-forest hover:underline inline-flex items-center space-x-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset Defaults</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {sectionOrder.map((key, idx) => {
+                    const meta = INVITATION_SECTION_LABELS[key];
+                    const visible = isSectionVisible(sectionVisibility, key);
+                    return (
+                      <div
+                        key={key}
+                        className={`p-3 rounded-sm border flex items-center justify-between gap-3 transition-colors ${
+                          visible
+                            ? 'bg-ivory border-sand-border'
+                            : 'bg-sand/20 border-dashed border-sand-border opacity-70'
+                        }`}
+                      >
+                        <div className="flex items-center space-x-3 min-w-0">
+                          <span className="text-[10px] font-mono text-charcoal-muted w-5">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <span className="font-serif font-bold text-sm text-forest block">
+                              {meta.label}
+                            </span>
+                            <span className="text-[11px] text-charcoal-muted block truncate">
+                              {meta.description}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center space-x-1.5 flex-shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveSectionOrder(idx, 'up')}
+                            className="p-1.5 text-charcoal-muted hover:text-forest disabled:opacity-30 rounded hover:bg-sand/30"
+                            title="Move Up"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === sectionOrder.length - 1}
+                            onClick={() => handleMoveSectionOrder(idx, 'down')}
+                            className="p-1.5 text-charcoal-muted hover:text-forest disabled:opacity-30 rounded hover:bg-sand/30"
+                            title="Move Down"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSectionVisibility(key)}
+                            className={`px-2.5 py-1 rounded text-[11px] font-medium inline-flex items-center space-x-1 border transition-colors ${
+                              visible
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-gray-100 text-gray-600 border-gray-300 hover:bg-gray-200'
+                            }`}
+                          >
+                            {visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                            <span>{visible ? 'Visible' : 'Hidden'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

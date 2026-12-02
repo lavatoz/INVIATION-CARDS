@@ -87,6 +87,7 @@ export interface CoupleDetails {
   partner1TitleMl?: string | null;
   partner1BioEn?: string | null;
   partner1BioMl?: string | null;
+  partner1PhotoUrl?: string | null;
   partner2NameEn: string;
   partner2NameMl?: string | null;
   partner2Role?: string | null;
@@ -94,9 +95,25 @@ export interface CoupleDetails {
   partner2TitleMl?: string | null;
   partner2BioEn?: string | null;
   partner2BioMl?: string | null;
+  partner2PhotoUrl?: string | null;
+  couplePhotoUrl?: string | null;
   storyEn?: string | null;
   storyMl?: string | null;
 }
+
+export type InvitationSectionKey =
+  | 'groom'
+  | 'bride'
+  | 'story'
+  | 'family'
+  | 'events'
+  | 'venues'
+  | 'gallery'
+  | 'rsvp'
+  | 'gifts'
+  | 'sponsors';
+
+export type SectionVisibilityMap = Partial<Record<InvitationSectionKey, boolean>>;
 
 export interface DesignSettings {
   theme?: string;
@@ -105,6 +122,9 @@ export interface DesignSettings {
   accentColor?: string;
   enableMusic?: boolean;
   musicUrl?: string;
+  enableAnimations?: boolean;
+  sectionVisibility?: SectionVisibilityMap;
+  sectionOrder?: InvitationSectionKey[];
 }
 
 export interface WeddingInvitation {

@@ -11,6 +11,15 @@ export const env = {
   JWT_SECRET: process.env.JWT_SECRET || 'fallback-secret-change-in-production',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
   CLIENT_URL: process.env.CLIENT_URL || 'http://localhost:5173',
+  FRONTEND_URL: process.env.FRONTEND_URL || '',
+
+  // Email / SMTP Configuration
+  SMTP_HOST: process.env.SMTP_HOST || '',
+  SMTP_PORT: process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587,
+  SMTP_SECURE: process.env.SMTP_SECURE === 'true',
+  SMTP_USER: process.env.SMTP_USER || '',
+  SMTP_PASS: process.env.SMTP_PASS || '',
+  SMTP_FROM: process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@weddinginvitation.local',
 
   // YouPI PG V2 Configuration & Safeguards
   YOUPI_ENABLED: process.env.YOUPI_ENABLED === 'true',

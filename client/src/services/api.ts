@@ -174,6 +174,21 @@ export const api = {
 
   logout: () => request<ApiResponse>('/auth/logout', { method: 'POST' }),
 
+  forgotPassword: (email: string) =>
+    request<ApiResponse>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+
+  validateResetToken: (token: string) =>
+    request<ApiResponse>(`/auth/reset-password/validate?token=${encodeURIComponent(token)}`),
+
+  resetPassword: (token: string, newPassword: string) =>
+    request<ApiResponse>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    }),
+
   // Public Invitations (No Auth Required)
   getPublicInvitation: (slug: string) =>
     request<{ success: boolean; data: { invitation: import('../types').PublicWeddingInvitation } }>(

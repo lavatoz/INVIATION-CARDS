@@ -1,39 +1,65 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
-import { Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
+import { Lock, Mail, AlertCircle, ArrowRight, Sparkles, Eye, EyeOff, Loader2, CheckCircle2 } from 'lucide-react';
+import { getTemplateById } from '../data/templates';
 
 interface LoginPageProps {
-  onNavigate: (view: 'landing' | 'login' | 'register' | 'dashboard') => void;
+  onNavigate: (view: 'landing' | 'login' | 'register' | 'forgot-password' | 'dashboard') => void;
+}
+
+function toSafeAuthError(err: any, fallback: string): string {
+  const msg = typeof err?.message === 'string' ? err.message.trim() : '';
+  if (!msg) return fallback;
+  if (/Unable to reach backend API|Failed to fetch|NetworkError/i.test(msg)) {
+    return 'Unable to connect to the server. Please check your internet connection and try again.';
+  }
+  if (/HTML error page|500|502|503|Internal Server Error|Prisma|ECONN|stack/i.test(msg)) {
+    return fallback;
+  }
+  return msg;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
   const { login } = useAuth();
+  const pendingTemplateId = localStorage.getItem('pending_template_id');
+  const pendingTemplate = pendingTemplateId ? getTemplateById(pendingTemplateId) : null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
+    setSuccessMessage(null);
 
-    if (!email || !password) {
-      setError('Please provide both email and password.');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    if (!password) {
+      setError('Please enter your password.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const response = await api.login({ email, password });
+      const response = await api.login({ email: trimmedEmail, password });
       if (response.success && response.data) {
+        setSuccessMessage('Signed in successfully! Opening your Wedding Studio...');
         login(response.data.token, response.data.user);
         onNavigate('dashboard');
       } else {
-        setError(response.message || 'Login failed. Please verify credentials.');
+        setError(response.message || 'Invalid email or password.');
       }
     } catch (err: any) {
-      setError(err.message || 'Unable to connect to the authentication service.');
+      setError(toSafeAuthError(err, 'Sign in failed. Please check your credentials and try again.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -52,6 +78,24 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
             Access Your Wedding Suite
           </p>
         </div>
+
+        {/* Pending Template Notice */}
+        {pendingTemplate && (
+          <div className="mb-5 p-3 bg-sand/30 border border-sand-border rounded-sm flex items-center space-x-2 text-forest text-xs">
+            <Sparkles className="w-4 h-4 flex-shrink-0" />
+            <span>
+              Selected template <strong>{pendingTemplate.name}</strong> will be applied after sign in.
+            </span>
+          </div>
+        )}
+
+        {/* Success Alert */}
+        {successMessage && (
+          <div className="mb-6 p-3.5 bg-emerald-50 border border-emerald-200 rounded-sm flex items-start space-x-2 text-emerald-900 text-xs leading-relaxed">
+            <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>{successMessage}</span>
+          </div>
+        )}
 
         {/* Error Alert */}
         {error && (
@@ -81,28 +125,46 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-wider text-charcoal font-medium mb-1.5">
-              Password
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs uppercase tracking-wider text-charcoal font-medium">
+                Password
+              </label>
+              <button
+                type="button"
+                onClick={() => onNavigate('forgot-password')}
+                className="text-xs text-forest font-medium hover:underline"
+              >
+                Forgot Password?
+              </button>
+            </div>
             <div className="relative">
               <Lock className="w-4 h-4 absolute left-3.5 top-3.5 text-charcoal-muted" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-10 pr-4 py-2.5 bg-ivory border border-sand-border rounded-sm text-sm text-charcoal placeholder-charcoal-muted/60 focus:outline-none focus:border-forest transition-colors"
+                className="w-full pl-10 pr-10 py-2.5 bg-ivory border border-sand-border rounded-sm text-sm text-charcoal placeholder-charcoal-muted/60 focus:outline-none focus:border-forest transition-colors"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-charcoal-muted hover:text-charcoal transition-colors focus:outline-none"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full mt-2 py-3 bg-forest text-ivory text-xs uppercase tracking-widest font-semibold rounded-sm hover:bg-forest-light transition-all flex items-center justify-center space-x-2 border border-forest-dark disabled:opacity-50"
+            className="w-full mt-2 py-3 bg-forest text-ivory text-xs uppercase tracking-widest font-semibold rounded-sm hover:bg-forest-light transition-all flex items-center justify-center space-x-2 border border-forest-dark disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <span>{isSubmitting ? 'Authenticating...' : 'Sign In to Dashboard'}</span>
+            {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>{isSubmitting ? 'Signing In...' : 'Sign In to Dashboard'}</span>
             {!isSubmitting && <ArrowRight className="w-4 h-4" />}
           </button>
         </form>

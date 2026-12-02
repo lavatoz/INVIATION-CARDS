@@ -1,18 +1,18 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { api, resolveMediaUrl } from '../services/api';
-import { PublicWeddingInvitation, PublicMediaItem } from '../types';
+import { PublicWeddingInvitation, PublicMediaItem, InvitationSectionKey } from '../types';
 import { UpiCheckoutModal } from '../components/GiftManagement/UpiCheckoutModal';
+import { getTemplateById } from '../data/templates';
+import { isSectionVisible, normalizeSectionOrder } from '../data/sectionConfig';
+import { InvitationHeroView } from '../components/Invitation/InvitationHeroView';
 import {
-  Calendar,
   Clock,
   MapPin,
   ExternalLink,
   Heart,
   Users,
-  ChevronDown,
   X,
   AlertCircle,
-  Sparkles,
   ArrowRight,
   Gift,
   IndianRupee,
@@ -21,6 +21,8 @@ import {
   Mail,
   CheckCircle2,
   Tag,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 interface PublicInvitationPageProps {
@@ -38,6 +40,8 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [lang, setLang] = useState<Lang>('en');
+  const [isMusicPlaying, setIsMusicPlaying] = useState<boolean>(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Lightbox Modal State
   const [activePhoto, setActivePhoto] = useState<PublicMediaItem | null>(null);
@@ -365,6 +369,35 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
   const pageTitle = t(invitation.titleEn, invitation.titleMl, `${groomName} & ${brideName}`);
   const daysLeft = getDaysUntilWedding(invitation.weddingDate);
 
+  // Design Settings & Template Resolution (Backward-compatible defaults)
+  const designSettings = invitation.designSettings || {};
+  const activeTemplate = getTemplateById(designSettings.theme);
+  const activePalette = designSettings.accentColor
+    ? { ...activeTemplate.palette, accent: designSettings.accentColor }
+    : activeTemplate.palette;
+  const activeFontPairing = designSettings.fontPairing || activeTemplate.fontPairing;
+  const headingFont =
+    activeFontPairing === 'playfair-jakarta'
+      ? '"Playfair Display", Georgia, serif'
+      : '"Cormorant Garamond", Georgia, serif';
+  const bodyFont =
+    activeFontPairing === 'playfair-jakarta'
+      ? '"Plus Jakarta Sans", sans-serif'
+      : '"Lato", sans-serif';
+  const sectionVisibility = designSettings.sectionVisibility;
+  const orderedSections = normalizeSectionOrder(designSettings.sectionOrder);
+  const hasMusic = Boolean(designSettings.enableMusic && designSettings.musicUrl);
+
+  const toggleMusic = () => {
+    if (!audioRef.current) return;
+    if (isMusicPlaying) {
+      audioRef.current.pause();
+      setIsMusicPlaying(false);
+    } else {
+      audioRef.current.play().then(() => setIsMusicPlaying(true)).catch(() => setIsMusicPlaying(false));
+    }
+  };
+
   const groomFamily = (invitation.familyMembers || []).filter(
     (m) => m.side === 'GROOM'
   );
@@ -375,153 +408,127 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
     (m) => m.side === 'BOTH'
   );
 
+  const renderSectionDivider = (key: string) => (
+    <div key={`div-${key}`} className="max-w-4xl mx-auto px-4 sm:px-6">
+      <div className="flex items-center justify-center space-x-4 py-6">
+        <div className="h-[1px] flex-1" style={{ backgroundColor: activePalette.border }}></div>
+        <span className="text-xs tracking-widest uppercase font-serif" style={{ color: activePalette.accent }}>
+          ✦ · ✦ · ✦
+        </span>
+        <div className="h-[1px] flex-1" style={{ backgroundColor: activePalette.border }}></div>
+      </div>
+    </div>
+  );
+
   return (
     <div
-      className={`min-h-screen bg-ivory text-charcoal selection:bg-sand selection:text-forest ${
+      className={`min-h-screen selection:bg-sand selection:text-forest ${
         lang === 'ml' ? 'font-malayalam' : 'font-sans'
       }`}
+      style={{
+        backgroundColor: activePalette.background,
+        color: activePalette.text,
+        fontFamily: lang === 'ml' ? undefined : bodyFont,
+      }}
     >
-      {/* FLOATING HEADER CONTROLS (Language Switcher) */}
-      <header className="sticky top-0 z-50 bg-ivory/90 backdrop-blur-md border-b border-sand-border/80">
+      {hasMusic && (
+        <audio ref={audioRef} src={designSettings.musicUrl} loop preload="none" />
+      )}
+
+      {/* FLOATING HEADER CONTROLS (Language Switcher & Music) */}
+      <header
+        className="sticky top-0 z-50 backdrop-blur-md border-b"
+        style={{
+          backgroundColor: activePalette.isDark ? 'rgba(30,33,29,0.92)' : 'rgba(248,245,237,0.92)',
+          borderColor: activePalette.border,
+        }}
+      >
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center space-x-2">
-            <span className="w-7 h-7 rounded-full bg-forest text-ivory font-serif text-sm flex items-center justify-center border border-sand">
+            <span
+              className="w-7 h-7 rounded-full font-serif text-sm flex items-center justify-center border"
+              style={{
+                backgroundColor: activePalette.primary,
+                color: activePalette.background,
+                borderColor: activePalette.accent,
+              }}
+            >
               വി
             </span>
-            <span className="font-serif text-base tracking-tight text-forest font-semibold hidden sm:inline">
+            <span
+              className="font-serif text-base tracking-tight font-semibold hidden sm:inline"
+              style={{ fontFamily: headingFont, color: activePalette.primary }}
+            >
               {groomName} & {brideName}
             </span>
           </div>
 
-          {/* Bilingual Language Switcher Toggle */}
-          <div className="flex items-center space-x-1.5 p-1 bg-sand/40 border border-sand-border rounded-full shadow-inner">
-            <button
-              onClick={() => setLang('en')}
-              className={`px-3 py-1 rounded-full text-[11px] font-sans uppercase tracking-wider font-semibold transition-all ${
-                lang === 'en'
-                  ? 'bg-forest text-ivory shadow-sm'
-                  : 'text-charcoal hover:text-forest'
-              }`}
-            >
-              English
-            </button>
-            <button
-              onClick={() => setLang('ml')}
-              className={`px-3 py-1 rounded-full text-[12px] font-malayalam tracking-normal font-semibold transition-all ${
-                lang === 'ml'
-                  ? 'bg-forest text-ivory shadow-sm'
-                  : 'text-charcoal hover:text-forest'
-              }`}
-            >
-              മലയാളം
-            </button>
+          <div className="flex items-center space-x-2.5">
+            {hasMusic && (
+              <button
+                type="button"
+                onClick={toggleMusic}
+                className="p-2 rounded-full border transition-colors"
+                style={{
+                  borderColor: activePalette.border,
+                  backgroundColor: activePalette.surface,
+                  color: activePalette.primary,
+                }}
+                title={isMusicPlaying ? 'Pause Music' : 'Play Wedding Music'}
+              >
+                {isMusicPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              </button>
+            )}
+
+            {/* Bilingual Language Switcher Toggle */}
+            <div className="flex items-center space-x-1.5 p-1 bg-sand/40 border border-sand-border rounded-full shadow-inner">
+              <button
+                onClick={() => setLang('en')}
+                className={`px-3 py-1 rounded-full text-[11px] font-sans uppercase tracking-wider font-semibold transition-all ${
+                  lang === 'en'
+                    ? 'bg-forest text-ivory shadow-sm'
+                    : 'text-charcoal hover:text-forest'
+                }`}
+              >
+                English
+              </button>
+              <button
+                onClick={() => setLang('ml')}
+                className={`px-3 py-1 rounded-full text-[12px] font-malayalam tracking-normal font-semibold transition-all ${
+                  lang === 'ml'
+                    ? 'bg-forest text-ivory shadow-sm'
+                    : 'text-charcoal hover:text-forest'
+                }`}
+              >
+                മലയാളം
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* SECTION A: OPENING WEDDING CARD (HERO) */}
-      <section className="relative min-h-[90vh] flex flex-col items-center justify-center text-center px-4 sm:px-6 py-16 overflow-hidden">
-        {/* Subtle geometric background accents */}
-        <div className="absolute inset-0 pointer-events-none opacity-40">
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full border border-sand-border/50"></div>
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[450px] h-[450px] rounded-full border border-sand-border/30"></div>
-        </div>
+      {/* SECTION A: OPENING WEDDING CARD (HERO — TEMPLATE-SPECIFIC LAYOUT) */}
+      <InvitationHeroView
+        template={activeTemplate}
+        accentColor={activePalette.accent}
+        fontPairing={activeFontPairing}
+        lang={lang}
+        groomName={groomName}
+        brideName={brideName}
+        pageTitle={pageTitle}
+        formattedDate={formatWeddingDate(invitation.weddingDate)}
+        daysLeft={daysLeft}
+        venueCity={
+          invitation.venues?.[0]?.district
+            ? `${invitation.venues[0].district}, ${invitation.venues[0].state || 'Kerala'}`
+            : undefined
+        }
+        storySnippet={t(couple?.storyEn, couple?.storyMl)}
+      />
 
-        <div className="relative z-10 max-w-3xl mx-auto space-y-8 animate-fadeIn">
-          {/* Traditional Auspicious Invocation Badge */}
-          <div className="inline-flex items-center space-x-2 px-4 py-1 rounded-full bg-sand/50 border border-sand-border text-xs uppercase tracking-widest text-forest font-medium">
-            <Sparkles className="w-3.5 h-3.5 text-forest" />
-            <span>
-              {lang === 'ml'
-                ? 'ഹരിഃ ശ്രീ ഗണപതയേ നമഃ · ശുഭവിവാഹം'
-                : 'Sacred Union · Auspicious Celebration'}
-            </span>
-          </div>
-
-          {/* Invitation Lead */}
-          <p className="text-xs sm:text-sm uppercase tracking-editorial text-charcoal-muted">
-            {lang === 'ml'
-              ? 'കുടുംബാംഗങ്ങളുടെ അനുഗ്രഹാശിസ്സുകളോടെ സാദരം ക്ഷണിക്കുന്നു'
-              : 'With the blessings of parents and elders, we invite you to celebrate'}
-          </p>
-
-          {/* Grand Couple Names */}
-          <div className="space-y-4">
-            <h1 className="text-4xl sm:text-6xl md:text-7xl font-serif text-forest tracking-tight leading-[1.08] font-normal">
-              {groomName}
-              <span className="block font-serif italic text-charcoal font-light text-2xl sm:text-4xl my-2">
-                {lang === 'ml' ? 'കൂടാതെ' : '&'}
-              </span>
-              {brideName}
-            </h1>
-
-            {pageTitle && pageTitle !== `${groomName} & ${brideName}` && (
-              <p className="font-serif text-lg sm:text-xl text-charcoal-muted italic pt-2">
-                "{pageTitle}"
-              </p>
-            )}
-          </div>
-
-          {/* Date & Countdown */}
-          <div className="pt-4 pb-2">
-            <div className="inline-block p-4 sm:p-6 bg-ivory-surface/90 border border-sand-border rounded-sm shadow-sm">
-              <div className="flex items-center justify-center space-x-2 text-forest mb-1">
-                <Calendar className="w-4 h-4" />
-                <span className="font-serif text-lg sm:text-xl font-bold tracking-wide">
-                  {formatWeddingDate(invitation.weddingDate)}
-                </span>
-              </div>
-
-              {daysLeft !== null && (
-                <p className="text-[11px] font-mono uppercase tracking-widest text-charcoal-muted mt-1">
-                  {daysLeft > 0
-                    ? lang === 'ml'
-                      ? `മംഗല്യ ദിനത്തിലേക്ക് ഇനി ${daysLeft} നാളുകൾ`
-                      : `${daysLeft} days until the sacred celebration`
-                    : daysLeft === 0
-                    ? lang === 'ml'
-                      ? 'ഇന്നാണ് മംഗല്യ ദിനം!'
-                      : 'Today is the sacred union!'
-                    : lang === 'ml'
-                    ? 'മംഗല്യം സമാപിച്ചു'
-                    : 'The celebration has taken place'}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Scroll Down Indicator */}
-          <div className="pt-8 flex flex-col items-center space-y-2 opacity-80 hover:opacity-100 transition-opacity">
-            <span className="text-[10px] uppercase tracking-widest text-charcoal-muted font-mono">
-              {lang === 'ml' ? 'വിശേഷങ്ങൾ അറിയാൻ താഴേക്ക് സ്ക്രോൾ ചെയ്യുക' : 'Scroll to explore celebration'}
-            </span>
-            <ChevronDown className="w-4 h-4 text-forest animate-bounce" />
-          </div>
-        </div>
-      </section>
-
-      {/* EDITORIAL DIVIDER */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-center space-x-4 py-8">
-          <div className="h-[1px] bg-sand-border flex-1"></div>
-          <span className="text-forest text-xs tracking-widest uppercase font-serif">✦ · ✦ · ✦</span>
-          <div className="h-[1px] bg-sand-border flex-1"></div>
-        </div>
-      </div>
-
-      {/* SECTION B: COUPLE INTRODUCTION & LOVE STORY */}
-      <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-12">
-        <div className="text-center space-y-2">
-          <span className="text-[10px] uppercase tracking-widest text-forest font-semibold block">
-            {lang === 'ml' ? 'വധൂവരന്മാർ' : 'The Betrothed'}
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-serif text-charcoal">
-            {lang === 'ml' ? 'വരനും വധുവും' : 'The Bride & Groom'}
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {/* Groom Card */}
+      {/* ORDERED & VISIBILITY-CONTROLLED INVITATION SECTIONS */}
+      {(() => {
+        const groomCard = (
           <div className="p-8 bg-ivory-surface border border-sand-border rounded-sm space-y-4 text-center sm:text-left flex flex-col justify-between shadow-sm">
             <div className="space-y-3">
               <span className="text-[10px] font-mono uppercase tracking-widest text-forest font-bold px-2.5 py-1 bg-sand/30 border border-sand-border rounded inline-block">
@@ -544,8 +551,9 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
               )}
             </div>
           </div>
+        );
 
-          {/* Bride Card */}
+        const brideCard = (
           <div className="p-8 bg-ivory-surface border border-sand-border rounded-sm space-y-4 text-center sm:text-left flex flex-col justify-between shadow-sm">
             <div className="space-y-3">
               <span className="text-[10px] font-mono uppercase tracking-widest text-forest font-bold px-2.5 py-1 bg-sand/30 border border-sand-border rounded inline-block">
@@ -568,30 +576,37 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
               )}
             </div>
           </div>
-        </div>
+        );
 
-        {/* Joint Story / Introduction */}
-        {t(couple?.storyEn, couple?.storyMl) && (
-          <div className="p-8 sm:p-10 bg-ivory-surface border border-sand-border rounded-sm text-center space-y-4 max-w-3xl mx-auto shadow-sm">
-            <Heart className="w-5 h-5 text-forest mx-auto" />
-            <h3 className="font-serif text-2xl text-forest">
-              {lang === 'ml' ? 'ഞങ്ങളുടെ കഥയും കുടുംബാനുഗ്രഹവും' : 'Our Story & Shared Journey'}
-            </h3>
-            <p className="text-sm text-charcoal-muted leading-relaxed max-w-2xl mx-auto italic font-serif">
-              "{t(couple?.storyEn, couple?.storyMl)}"
-            </p>
-          </div>
-        )}
-      </section>
-
-      {/* SECTION C: FAMILY LINEAGE & ELDERS */}
-      {((invitation.familyMembers && invitation.familyMembers.length > 0)) && (
+        const sectionNodes: Record<InvitationSectionKey, React.ReactNode> = {
+          groom: groomCard,
+          bride: brideCard,
+          story: t(couple?.storyEn, couple?.storyMl) ? (
+            <section key="story" className="max-w-4xl mx-auto px-4 sm:px-6 py-8">
+              <div className="p-8 sm:p-10 bg-ivory-surface border border-sand-border rounded-sm text-center space-y-4 max-w-3xl mx-auto shadow-sm">
+                <Heart className="w-5 h-5 text-forest mx-auto" />
+                <h3 className="font-serif text-2xl text-forest">
+                  {lang === 'ml' ? 'ഞങ്ങളുടെ കഥയും കുടുംബാനുഗ്രഹവും' : 'Our Story & Shared Journey'}
+                </h3>
+                <p className="text-sm text-charcoal-muted leading-relaxed max-w-2xl mx-auto italic font-serif">
+                  "{t(couple?.storyEn, couple?.storyMl)}"
+                </p>
+              </div>
+            </section>
+          ) : null,
+          family: (invitation.familyMembers && invitation.familyMembers.length > 0) ? (
         <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
           <div className="text-center space-y-2">
-            <span className="text-[10px] uppercase tracking-widest text-forest font-semibold block">
+            <span
+              className="text-[10px] uppercase tracking-widest font-semibold block"
+              style={{ color: activePalette.accent }}
+            >
               {lang === 'ml' ? 'പാരമ്പര്യം' : 'Heritage & Blessings'}
             </span>
-            <h2 className="text-3xl sm:text-4xl font-serif text-charcoal">
+            <h2
+              className="text-3xl sm:text-4xl font-serif"
+              style={{ color: activePalette.primary, fontFamily: headingFont }}
+            >
               {lang === 'ml' ? 'കുടുംബാംഗങ്ങളും മുതിർന്നവരും' : 'Family & Respected Elders'}
             </h2>
           </div>
@@ -600,9 +615,12 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
             {/* Groom's Family */}
             {groomFamily.length > 0 && (
               <div className="space-y-4">
-                <div className="border-b border-sand-border pb-2">
-                  <h3 className="font-serif text-lg text-forest font-bold flex items-center space-x-2">
-                    <Users className="w-4 h-4 text-forest" />
+                <div className="border-b pb-2" style={{ borderColor: activePalette.border }}>
+                  <h3
+                    className="font-serif text-lg font-bold flex items-center space-x-2"
+                    style={{ color: activePalette.primary, fontFamily: headingFont }}
+                  >
+                    <Users className="w-4 h-4" style={{ color: activePalette.accent }} />
                     <span>
                       {lang === 'ml' ? 'വരന്റെ കുടുംബം' : "Groom's Family"}
                     </span>
@@ -637,9 +655,12 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
             {/* Bride's Family */}
             {brideFamily.length > 0 && (
               <div className="space-y-4">
-                <div className="border-b border-sand-border pb-2">
-                  <h3 className="font-serif text-lg text-forest font-bold flex items-center space-x-2">
-                    <Users className="w-4 h-4 text-forest" />
+                <div className="border-b pb-2" style={{ borderColor: activePalette.border }}>
+                  <h3
+                    className="font-serif text-lg font-bold flex items-center space-x-2"
+                    style={{ color: activePalette.primary, fontFamily: headingFont }}
+                  >
+                    <Users className="w-4 h-4" style={{ color: activePalette.accent }} />
                     <span>
                       {lang === 'ml' ? 'വധുവിന്റെ കുടുംബം' : "Bride's Family"}
                     </span>
@@ -696,54 +717,120 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
             </div>
           )}
         </section>
-      )}
-
-      {/* EDITORIAL DIVIDER */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-center space-x-4 py-8">
-          <div className="h-[1px] bg-sand-border flex-1"></div>
-          <span className="text-forest text-xs tracking-widest uppercase font-serif">✦ · ✦ · ✦</span>
-          <div className="h-[1px] bg-sand-border flex-1"></div>
-        </div>
-      </div>
-
-      {/* SECTION D: CEREMONIAL SCHEDULE & EVENTS */}
-      {((invitation.events && invitation.events.length > 0)) && (
+          ) : null,
+          events: (invitation.events && invitation.events.length > 0) ? (
         <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
           <div className="text-center space-y-2">
-            <span className="text-[10px] uppercase tracking-widest text-forest font-semibold block">
+            <span
+              className="text-[10px] uppercase tracking-widest font-semibold block"
+              style={{ color: activePalette.accent }}
+            >
               {lang === 'ml' ? 'സമയക്രമം' : 'Auspicious Timeline'}
             </span>
-            <h2 className="text-3xl sm:text-4xl font-serif text-charcoal">
+            <h2
+              className="text-3xl sm:text-4xl font-serif"
+              style={{ color: activePalette.primary, fontFamily: headingFont }}
+            >
               {lang === 'ml' ? 'വിവാഹ ചടങ്ങുകൾ' : 'Ceremonial Events & Schedule'}
             </h2>
           </div>
 
-          <div className="space-y-6">
+          <div
+            className={
+              activeTemplate.eventLayout === 'grid-cards' ||
+              activeTemplate.eventLayout === 'staggered-cards'
+                ? 'grid grid-cols-1 md:grid-cols-2 gap-6'
+                : activeTemplate.eventLayout === 'timeline-rail'
+                ? 'space-y-6 pl-6 border-l-2 relative'
+                : activeTemplate.eventLayout === 'minimal-list'
+                ? 'divide-y border-y'
+                : 'space-y-4'
+            }
+            style={
+              activeTemplate.eventLayout === 'timeline-rail'
+                ? { borderColor: activePalette.accent }
+                : activeTemplate.eventLayout === 'minimal-list'
+                ? { borderColor: activePalette.border }
+                : undefined
+            }
+          >
             {invitation.events.map((ev, index) => {
               const evTitle = t(ev.titleEn, ev.titleMl, 'Ceremony');
               const evDesc = t(ev.descriptionEn, ev.descriptionMl);
               const dressCode = t(ev.dressCodeEn, ev.dressCodeMl);
               const startDate = new Date(ev.startTime);
+              const isMinimal = activeTemplate.eventLayout === 'minimal-list';
+              const isTimeline = activeTemplate.eventLayout === 'timeline-rail';
+              const isStaggered = activeTemplate.eventLayout === 'staggered-cards';
+              const isEditorial = activeTemplate.eventLayout === 'editorial-rows';
 
               return (
                 <div
                   key={ev.id}
-                  className="p-6 sm:p-8 bg-ivory-surface border border-sand-border rounded-sm shadow-sm space-y-4 hover:border-forest/50 transition-colors"
+                  className={
+                    isMinimal
+                      ? 'py-6 px-2 space-y-3 transition-colors'
+                      : `p-6 sm:p-8 bg-ivory-surface border border-sand-border rounded-sm shadow-sm space-y-4 hover:border-forest/50 transition-colors relative ${
+                          isStaggered && index % 2 === 1 ? 'md:translate-y-6' : ''
+                        } ${isEditorial ? 'sm:border-l-4' : ''}`
+                  }
+                  style={
+                    isEditorial
+                      ? { borderLeftColor: activePalette.accent }
+                      : isMinimal
+                      ? { borderColor: activePalette.border }
+                      : undefined
+                  }
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-sand-border/60 pb-3 gap-2">
+                  {isTimeline && (
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border-2 absolute -left-[32px] top-8"
+                      style={{
+                        backgroundColor: activePalette.background,
+                        borderColor: activePalette.accent,
+                      }}
+                    />
+                  )}
+                  <div
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between pb-3 gap-2 ${
+                      isMinimal ? '' : 'border-b border-sand-border/60'
+                    }`}
+                  >
                     <div>
-                      <span className="text-[10px] uppercase font-mono tracking-widest text-forest font-semibold block mb-1">
+                      <span
+                        className="text-[10px] uppercase font-mono tracking-widest font-semibold block mb-1"
+                        style={{ color: isMinimal ? activePalette.accent : undefined }}
+                      >
                         {lang === 'ml' ? `ചടങ്ങ് #${index + 1}` : `Ceremony #${index + 1}`} ·{' '}
                         {ev.eventType || 'Ritual'}
                       </span>
-                      <h3 className="font-serif text-2xl text-forest font-bold">
+                      <h3
+                        className={`font-serif text-2xl font-bold ${isMinimal ? '' : 'text-forest'}`}
+                        style={
+                          isMinimal
+                            ? { color: activePalette.primary, fontFamily: headingFont }
+                            : undefined
+                        }
+                      >
                         {evTitle}
                       </h3>
                     </div>
 
-                    <div className="flex items-center space-x-2 text-xs font-mono text-charcoal bg-sand/30 px-3 py-1.5 rounded border border-sand-border w-fit">
-                      <Clock className="w-3.5 h-3.5 text-forest" />
+                    <div
+                      className={`flex items-center space-x-2 text-xs font-mono px-3 py-1.5 rounded border w-fit ${
+                        isMinimal ? '' : 'text-charcoal bg-sand/30 border-sand-border'
+                      }`}
+                      style={
+                        isMinimal
+                          ? {
+                              color: activePalette.text,
+                              backgroundColor: activePalette.surface,
+                              borderColor: activePalette.border,
+                            }
+                          : undefined
+                      }
+                    >
+                      <Clock className="w-3.5 h-3.5" style={{ color: isMinimal ? activePalette.accent : undefined }} />
                       <span>
                         {startDate.toLocaleTimeString([], {
                           hour: '2-digit',
@@ -759,15 +846,32 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
                   </div>
 
                   {evDesc && (
-                    <p className="text-xs text-charcoal-muted leading-relaxed font-sans">
+                    <p
+                      className={`text-xs leading-relaxed font-sans ${isMinimal ? '' : 'text-charcoal-muted'}`}
+                      style={isMinimal ? { color: activePalette.mutedText } : undefined}
+                    >
                       {evDesc}
                     </p>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs text-charcoal-muted border-t border-sand-border/40">
+                  <div
+                    className={`grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 text-xs border-t ${
+                      isMinimal ? '' : 'text-charcoal-muted border-sand-border/40'
+                    }`}
+                    style={
+                      isMinimal
+                        ? { color: activePalette.mutedText, borderColor: activePalette.border }
+                        : undefined
+                    }
+                  >
                     {dressCode && (
                       <div className="flex items-start space-x-2">
-                        <span className="font-bold text-charcoal uppercase tracking-wider text-[10px] min-w-[70px]">
+                        <span
+                          className={`font-bold uppercase tracking-wider text-[10px] min-w-[70px] ${
+                            isMinimal ? '' : 'text-charcoal'
+                          }`}
+                          style={isMinimal ? { color: activePalette.text } : undefined}
+                        >
                           {lang === 'ml' ? 'വേഷം:' : 'Attire:'}
                         </span>
                         <span>{dressCode}</span>
@@ -776,8 +880,14 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
 
                     {ev.venue && (
                       <div className="flex items-start space-x-2 sm:justify-end">
-                        <MapPin className="w-3.5 h-3.5 text-forest flex-shrink-0 mt-0.5" />
-                        <span className="font-medium text-forest">
+                        <MapPin
+                          className={`w-3.5 h-3.5 flex-shrink-0 mt-0.5 ${isMinimal ? '' : 'text-forest'}`}
+                          style={isMinimal ? { color: activePalette.accent } : undefined}
+                        />
+                        <span
+                          className={`font-medium ${isMinimal ? '' : 'text-forest'}`}
+                          style={isMinimal ? { color: activePalette.primary } : undefined}
+                        >
                           {t(ev.venue.nameEn, ev.venue.nameMl)}
                         </span>
                       </div>
@@ -788,25 +898,20 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
             })}
           </div>
         </section>
-      )}
-
-      {/* EDITORIAL DIVIDER */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
-        <div className="flex items-center justify-center space-x-4 py-8">
-          <div className="h-[1px] bg-sand-border flex-1"></div>
-          <span className="text-forest text-xs tracking-widest uppercase font-serif">✦ · ✦ · ✦</span>
-          <div className="h-[1px] bg-sand-border flex-1"></div>
-        </div>
-      </div>
-
-      {/* SECTION E: VENUES & GEOGRAPHIC LOCATION */}
-      {((invitation.venues && invitation.venues.length > 0)) && (
+          ) : null,
+          venues: (invitation.venues && invitation.venues.length > 0) ? (
         <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
           <div className="text-center space-y-2">
-            <span className="text-[10px] uppercase tracking-widest text-forest font-semibold block">
+            <span
+              className="text-[10px] uppercase tracking-widest font-semibold block"
+              style={{ color: activePalette.accent }}
+            >
               {lang === 'ml' ? 'സ്ഥാനം' : 'Destinations'}
             </span>
-            <h2 className="text-3xl sm:text-4xl font-serif text-charcoal">
+            <h2
+              className="text-3xl sm:text-4xl font-serif"
+              style={{ color: activePalette.primary, fontFamily: headingFont }}
+            >
               {lang === 'ml' ? 'വിവാഹ വേദി' : 'Location & Venues'}
             </h2>
           </div>
@@ -860,19 +965,23 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
             })}
           </div>
         </section>
-      )}
-
-      {/* SECTION F: PHOTO GALLERY (COMPACT DETAIL CARDS & LIGHTBOX) */}
-      {invitation.media && invitation.media.length > 0 && (
+          ) : null,
+          gallery: (invitation.media && invitation.media.length > 0) ? (
         <section className="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-8">
           <div className="text-center space-y-2">
-            <span className="text-[10px] uppercase tracking-widest text-forest font-semibold block">
+            <span
+              className="text-[10px] uppercase tracking-widest font-semibold block"
+              style={{ color: activePalette.accent }}
+            >
               {lang === 'ml' ? 'ചിത്രങ്ങൾ' : 'Memories'}
             </span>
-            <h2 className="text-3xl sm:text-4xl font-serif text-charcoal">
+            <h2
+              className="text-3xl sm:text-4xl font-serif"
+              style={{ color: activePalette.primary, fontFamily: headingFont }}
+            >
               {lang === 'ml' ? 'മനോഹര നിമിഷങ്ങൾ' : 'Moments & Photographs'}
             </h2>
-            <p className="text-xs text-charcoal-muted max-w-md mx-auto">
+            <p className="text-xs max-w-md mx-auto" style={{ color: activePalette.mutedText }}>
               {lang === 'ml'
                 ? 'ഞങ്ങളുടെ പ്രത്യേക നിമിഷങ്ങളുടെ ഓർമ്മച്ചിത്രങ്ങൾ'
                 : 'A curated collection of cherished milestones and memories.'}
@@ -975,34 +1084,8 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
             })}
           </div>
         </section>
-      )}
-
-      {/* LIGHTBOX MODAL */}
-      {activePhoto && (
-        <div className="fixed inset-0 z-50 bg-charcoal/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="relative max-w-4xl max-h-[90vh] bg-ivory rounded-sm border border-sand p-2 shadow-2xl flex flex-col items-center">
-            <button
-              onClick={() => setActivePhoto(null)}
-              className="absolute -top-10 right-0 text-ivory hover:text-sand text-xs uppercase tracking-widest flex items-center space-x-1"
-            >
-              <X className="w-5 h-5" />
-              <span>{lang === 'ml' ? 'അടയ്ക്കുക' : 'Close'}</span>
-            </button>
-            <img
-              src={resolveMediaUrl(activePhoto.url)}
-              alt="Full Preview"
-              className="max-h-[80vh] w-auto object-contain rounded-sm"
-            />
-            {t(activePhoto.captionEn, activePhoto.captionMl) && (
-              <p className="text-xs text-charcoal text-center mt-2 italic font-serif">
-                {t(activePhoto.captionEn, activePhoto.captionMl)}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* SECTION G: PRIVATE GUEST REGISTRATION ("We'd Love to Have You With Us") */}
+          ) : null,
+          rsvp: (
       <section className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
         <div className="bg-ivory-surface border border-sand-border rounded-sm p-6 sm:p-10 shadow-sm space-y-8">
           {/* Section Header */}
@@ -1250,29 +1333,31 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
           )}
         </div>
       </section>
-
-      {/* SECTION H: GIFT CONTRIBUTION */}
-      {invitation.enableGifts && (
-        <>
-          {/* EDITORIAL DIVIDER */}
-          <div className="max-w-4xl mx-auto px-4 sm:px-6">
-            <div className="flex items-center justify-center space-x-4 py-4">
-              <div className="h-[1px] bg-sand-border flex-1"></div>
-              <span className="text-forest text-xs tracking-widest uppercase font-serif">✦ · ✦ · ✦</span>
-              <div className="h-[1px] bg-sand-border flex-1"></div>
-            </div>
-          </div>
-
+          ),
+          gifts: invitation.enableGifts ? (
           <section className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-8">
             <div className="text-center space-y-3">
-              <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-sand/40 border border-sand-border text-[11px] uppercase tracking-widest text-forest font-semibold">
+              <div
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full border text-[11px] uppercase tracking-widest font-semibold"
+                style={{
+                  backgroundColor: activePalette.surface,
+                  borderColor: activePalette.border,
+                  color: activePalette.accent,
+                }}
+              >
                 <Gift className="w-3.5 h-3.5" />
                 <span>{lang === 'ml' ? 'സ്നേഹോപഹാരം' : 'Voluntary Blessings'}</span>
               </div>
-              <h2 className="text-3xl sm:text-4xl font-serif text-forest font-normal">
+              <h2
+                className="text-3xl sm:text-4xl font-serif font-normal"
+                style={{ color: activePalette.primary, fontFamily: headingFont }}
+              >
                 {t(invitation.giftHeadingEn, invitation.giftHeadingMl, 'A Gift From the Heart')}
               </h2>
-              <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed max-w-xl mx-auto italic font-serif">
+              <p
+                className="text-xs sm:text-sm leading-relaxed max-w-xl mx-auto italic font-serif"
+                style={{ color: activePalette.mutedText }}
+              >
                 "{t(
                   invitation.giftIntroEn,
                   invitation.giftIntroMl,
@@ -1470,31 +1555,31 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
               </form>
             </div>
           </section>
-        </>
-      )}
-
-      {/* SECTION I: WEDDING SPONSORS & PARTNERS */}
-      {invitation.sponsors && invitation.sponsors.length > 0 && (
-        <>
-          {/* EDITORIAL DIVIDER */}
-          <div className="max-w-4xl mx-auto px-4 sm:px-6">
-            <div className="flex items-center justify-center space-x-4 py-4">
-              <div className="h-[1px] bg-sand-border flex-1"></div>
-              <span className="text-forest text-xs tracking-widest uppercase font-serif">✦ · ✦ · ✦</span>
-              <div className="h-[1px] bg-sand-border flex-1"></div>
-            </div>
-          </div>
-
+          ) : null,
+          sponsors: (invitation.sponsors && invitation.sponsors.length > 0) ? (
           <section className="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-10">
             <div className="text-center space-y-2">
-              <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-sand/40 border border-sand-border text-[11px] uppercase tracking-widest text-forest font-semibold">
+              <div
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full border text-[11px] uppercase tracking-widest font-semibold"
+                style={{
+                  backgroundColor: activePalette.surface,
+                  borderColor: activePalette.border,
+                  color: activePalette.accent,
+                }}
+              >
                 <Award className="w-3.5 h-3.5" />
                 <span>{lang === 'ml' ? 'സഹകാരികൾ' : 'Wedding Partners'}</span>
               </div>
-              <h2 className="text-3xl sm:text-4xl font-serif text-charcoal">
+              <h2
+                className="text-3xl sm:text-4xl font-serif"
+                style={{ color: activePalette.primary, fontFamily: headingFont }}
+              >
                 {lang === 'ml' ? 'ഞങ്ങളുടെ വിവാഹ പങ്കാളികൾ' : 'Our Wedding Partners'}
               </h2>
-              <p className="text-xs sm:text-sm text-charcoal-muted leading-relaxed max-w-xl mx-auto italic font-serif">
+              <p
+                className="text-xs sm:text-sm leading-relaxed max-w-xl mx-auto italic font-serif"
+                style={{ color: activePalette.mutedText }}
+              >
                 "{lang === 'ml'
                   ? 'ഞങ്ങളുടെ ഈ മംഗളദിനം അവിസ്മരണീയമാക്കാൻ സഹായിച്ച എല്ലാ സഹകാരികൾക്കും സുഹൃത്തുക്കൾക്കും ഹൃദയം നിറഞ്ഞ നന്ദി.'
                   : 'We are grateful to the wonderful people and businesses who helped make our celebration special.'}"
@@ -1613,7 +1698,83 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({
               ))}
             </div>
           </section>
-        </>
+          ) : null,
+        };
+
+        const output: React.ReactNode[] = [];
+        for (let i = 0; i < orderedSections.length; i++) {
+          const key = orderedSections[i];
+          if (!isSectionVisible(sectionVisibility, key)) continue;
+
+          // Pair Groom & Bride side-by-side when adjacent and both visible
+          const nextKey = orderedSections[i + 1];
+          if (
+            (key === 'groom' && nextKey === 'bride' && isSectionVisible(sectionVisibility, 'bride')) ||
+            (key === 'bride' && nextKey === 'groom' && isSectionVisible(sectionVisibility, 'groom'))
+          ) {
+            output.push(renderSectionDivider(`${key}-${nextKey}`));
+            output.push(
+              <section key={`${key}-${nextKey}`} className="max-w-4xl mx-auto px-4 sm:px-6 py-12 space-y-10">
+                <div className="text-center space-y-2">
+                  <span className="text-[10px] uppercase tracking-widest font-semibold block" style={{ color: activePalette.accent }}>
+                    {lang === 'ml' ? 'വധൂവരന്മാർ' : 'The Betrothed'}
+                  </span>
+                  <h2 className="text-3xl sm:text-4xl font-serif" style={{ fontFamily: headingFont, color: activePalette.primary }}>
+                    {lang === 'ml' ? 'വരനും വധുവും' : 'The Bride & Groom'}
+                  </h2>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                  {sectionNodes[key]}
+                  {sectionNodes[nextKey]}
+                </div>
+              </section>
+            );
+            i++; // Skip paired nextKey
+            continue;
+          }
+
+          if (key === 'groom' || key === 'bride') {
+            output.push(renderSectionDivider(key));
+            output.push(
+              <section key={key} className="max-w-2xl mx-auto px-4 sm:px-6 py-10">
+                {sectionNodes[key]}
+              </section>
+            );
+            continue;
+          }
+
+          const node = sectionNodes[key];
+          if (node) {
+            output.push(renderSectionDivider(key));
+            output.push(<React.Fragment key={key}>{node}</React.Fragment>);
+          }
+        }
+        return output;
+      })()}
+
+      {/* LIGHTBOX MODAL */}
+      {activePhoto && (
+        <div className="fixed inset-0 z-50 bg-charcoal/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="relative max-w-4xl max-h-[90vh] bg-ivory rounded-sm border border-sand p-2 shadow-2xl flex flex-col items-center">
+            <button
+              onClick={() => setActivePhoto(null)}
+              className="absolute -top-10 right-0 text-ivory hover:text-sand text-xs uppercase tracking-widest flex items-center space-x-1"
+            >
+              <X className="w-5 h-5" />
+              <span>{lang === 'ml' ? 'അടയ്ക്കുക' : 'Close'}</span>
+            </button>
+            <img
+              src={resolveMediaUrl(activePhoto.url)}
+              alt="Full Preview"
+              className="max-h-[80vh] w-auto object-contain rounded-sm"
+            />
+            {t(activePhoto.captionEn, activePhoto.captionMl) && (
+              <p className="text-xs text-charcoal text-center mt-2 italic font-serif">
+                {t(activePhoto.captionEn, activePhoto.captionMl)}
+              </p>
+            )}
+          </div>
+        </div>
       )}
 
       {/* FOOTER */}
